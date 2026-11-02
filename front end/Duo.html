@@ -579,8 +579,9 @@
                 setTimeout(() => {
                         Divmotsecret.style.display = "none";
                 }, 250);
+                if(tours%2==0){
                 comptetour++;
-                Spancomptetours.textContent=comptetour;
+                Spancomptetours.textContent=comptetour;}
 
 
                 }, { signal });
