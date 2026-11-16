@@ -486,6 +486,7 @@
                 longueur.style.opacity=0;
                 divexisteerreur.style.opacity=0;
                 colonneActu=0;
+                BloquerMottaper=false;
                 let motsecret= await Recevoirmotsecret();
                 let vainqueur= await EnvoipourVainqueur(motJoueur);
                 await envoiEssai(motJoueur, nbrligne);
@@ -574,6 +575,9 @@
                     tours-=1;
                     vainqueur=false;
                 
+                }
+                else {
+                    BloquerMottaper=false;
                 }
 
         }
