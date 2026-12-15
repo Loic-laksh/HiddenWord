@@ -176,7 +176,7 @@
     let debut;
     let td=document.querySelectorAll('td');
     let clavierMobile = document.getElementById("clavierMobile");
-    let BloquerMottaper=false;
+    let BloquerMottaper=true;
     let colonneActu=0;
     let nbrligne=0;
     let score =0;
@@ -202,7 +202,7 @@
         });
     });
 
-    boutonfait.addEventListener("click", ()=>{
+    boutonfait.addEventListener("click", async ()=>{
         renseignement.style.opacity = 0;
         setTimeout(() => {
             renseignement.style.display = "none";
@@ -236,16 +236,29 @@
             span.textContent=score;
 
         });
-        audioTour.muted = false;
-        audioTour.play();
-        lancerPartie();
-        envoiRenseignement(Joueur, tours);
-        debut = performance.now();
+    audioTour.muted = false;
+    audioTour.play();
+
+    BloquerMottaper = true;
+
+    let creation = await envoiRenseignement(Joueur, tours);
+
+    if (creation === false) {
+        alert("Impossible de créer la partie !");
+        renseignement.style.display = "block";
+        renseignement.style.opacity = 1;
+        return;
+    }
+
+    lancerPartie();
+    BloquerMottaper = false;
+    debut = performance.now();
 
     });
 
-    boutonRecommencer.addEventListener("click", ()=>{
+    boutonRecommencer.addEventListener("click",async ()=>{
         
+        BloquerMottaper = true;
         motdefin.style.opacity = 0;
         overlay.style.opacity = 0;
         setTimeout(() => {
@@ -257,7 +270,6 @@
             td.textContent = "";
             td.style.backgroundColor = "";
         });
-        BloquerMottaper=false;
         if (Unround){
             tours=1;
         }
@@ -287,8 +299,15 @@
         controller.abort();
         controller = new AbortController();
         signal = controller.signal
+        let creation = await envoiRenseignement(Joueur, tours);
+
+        if (creation === false) {
+            alert("Impossible de recommencer. Recharge la page stpp.");
+            return;
+        }
+
         lancerPartie();
-        envoiRenseignement(Joueur, tours);
+        BloquerMottaper = false;
         debut = performance.now();
     });
 
@@ -465,12 +484,23 @@
                 td[nbrligne*5].parentNode.style.left="20px";}, 100);
                 setTimeout(() =>{
                 td[nbrligne*5].parentNode.style.left="0px";}, 200);
+
+                return;
                 
             
             }
+
+            BloquerMottaper = true;
             let existe = await Motexiste(motJoueur);
 
-            if (!existe) {
+            if (existe === null) {
+                alert("Désolé y'a eu un problème de connexin avec le serveur !");
+                BloquerMottaper = false;
+                return;
+            }
+
+            else if (existe === false) {
+                BloquerMottaper = false;
                 divexisteerreur.style.opacity=1;
 
                 td[nbrligne*5].parentNode.style.left="-20px";
@@ -485,14 +515,30 @@
                 
                 longueur.style.opacity=0;
                 divexisteerreur.style.opacity=0;
-                colonneActu=0;
-                BloquerMottaper=false;
-                let motsecret= await Recevoirmotsecret();
-                let vainqueur= await EnvoipourVainqueur(motJoueur);
-                await envoiEssai(motJoueur, nbrligne);
-                nbrligne+=1;
-                essai.textContent=nbrligne;
-                motJoueur="";
+                let motsecret = await Recevoirmotsecret();
+                if (motsecret === null) {
+                    alert("Impossible de récupérer le mot secret !");
+                    BloquerMottaper = false;
+                    return;
+                }
+
+                let vainqueur = await EnvoipourVainqueur(motJoueur);
+                if (vainqueur === null) {
+                    alert("Impossible de vérifier le mot !");
+                    BloquerMottaper = false;
+                    return;
+                }
+
+                let resultatEssai = await envoiEssai(motJoueur, nbrligne);
+                if (resultatEssai === null) {
+                    alert("Y'a eu un soucis pendant l'envoi recharge la page stpp");
+                    return;
+                }
+
+                colonneActu = 0;
+                nbrligne += 1;
+                essai.textContent = nbrligne;
+                motJoueur = "";
                 clavierMobile.value = "";
 
                 if(nbrligne==6 || vainqueur ){
@@ -501,9 +547,16 @@
                     boutonContinuer.style.display="block";
                     
                     }
-                    if(vainqueur){
-                    score+= await RecevoirScore();
+                if (vainqueur) {
+                    let points = await RecevoirScore();
+
+                    if (points === null) {
+                        alert("Impossible de récupérer le score. Recharge la page stp");
+                        return;
                     }
+
+                    score += points;
+                }
                     Spanmotsecret.textContent=motsecret;
                     spanmotsecretfin.textContent=motsecret;
                     Divmotsecret.style.display = "flex";
@@ -610,6 +663,10 @@ window.addEventListener("keyup", (event) => {
 
 clavierMobile.addEventListener("input", () => {
 
+        if (BloquerMottaper || idpartie == null || tours == 0) {
+                clavierMobile.value = motJoueur;
+                return;
+        }
     motJoueur = clavierMobile.value.toLowerCase();
     colonneActu = motJoueur.length;
 
@@ -647,79 +704,168 @@ clavierMobile.addEventListener("input", () => {
             }
         }
     }
-    async function envoiRenseignement(Joueur, tours){
-        let options={
-            method:"POST",
-            headers: {
-                "Content-type":"application/json"
-            },
-            body: JSON.stringify({Nom:Joueur, NombreDeTour:String(tours)})
-        };
 
-        let reponse= await fetch(API_URL +"/api/renseignement", options);
-        let resultat = await reponse.json();
-        idpartie = resultat.idpartie;
-        console.log("ID PARTIE :", idpartie);
-    }
+    async function envoiRenseignement(Joueur, tours) {
+        idpartie = null;
 
-    async function EnvoipourVainqueur(mot){
-        let options={
-            method:"POST",
+        let options = {
+            method: "POST",
             headers: {
-                "Content-type":"application/json"
+                "Content-type": "application/json"
             },
             body: JSON.stringify({
-                essai: mot,
-                idpartie: String(idpartie)
+                Nom: Joueur,
+                NombreDeTour: String(tours)
             })
         };
 
-        let reponse= await fetch(API_URL +"/api/vainqueur", options);
-        let resultat = await reponse.json();
-        return resultat;
+        try {
+            let reponse = await fetch(API_URL + "/api/renseignement", options);
+
+            if (!reponse.ok) {
+                throw new Error("Erreur HTTP : " + reponse.status);
+            }
+
+            let resultat = await reponse.json();
+
+            if (!resultat.idpartie) {
+                return false;
+            }
+
+            idpartie = resultat.idpartie;
+            console.log("ID PARTIE :", idpartie);
+
+            return true;
+        }
+        catch (erreur) {
+            console.log(erreur);
+            return false;
+        }
     }
 
-        async function envoiEssai(mot, nbrligne){
-            let options={
-                method:"POST",
-                headers: {
-                    "Content-type":"application/json"
-                },
-                body: JSON.stringify({
-                    essai: mot,
-                    idpartie: String(idpartie)
-                })
-            };
-
-            let reponse= await fetch(API_URL +"/api/verifier", options);
-            let resultat = await reponse.json();
-            placement(resultat, nbrligne);
-        }
-        async function RecevoirScore(){
-        let options={
-            method:"GET",
+    async function EnvoipourVainqueur(mot) {
+        let options = {
+            method: "POST",
             headers: {
-                "Content-type":"application/json"
+                "Content-type": "application/json"
             },
+            body: JSON.stringify({ essai: mot, idpartie: String(idpartie)})
         };
 
-        let reponse= await fetch(API_URL + "/api/score?idpartie=" + idpartie, options);
-        let resultat = await reponse.json();
-        return resultat;
+        try {
+            let reponse = await fetch(API_URL + "/api/vainqueur", options);
+
+            if (!reponse.ok) {
+                throw new Error("Erreur HTTP : " + reponse.status);
+            }
+
+            let resultat = await reponse.json();
+
+            if (typeof resultat !== "boolean") {
+                return null;
+            }
+            return resultat;
+        }
+        catch (erreur) {
+            console.log(erreur);
+            return null;
+        }
+    }
+
+    async function envoiEssai(mot, nbrligne) {
+            let options = {
+                method: "POST",
+                headers: {
+                "Content-type": "application/json"
+                },
+                body: JSON.stringify({
+                essai: mot,
+                idpartie: String(idpartie)
+                })
+        };
+
+            try {
+                let reponse = await fetch(API_URL + "/api/verifier", options);
+
+                if (!reponse.ok) {
+                throw new Error("Erreur HTTP : " + reponse.status);
+                }
+                let resultat = await reponse.json();
+
+                if (!Array.isArray(resultat) || resultat.length !== 5) {
+                return null;
+                }
+                placement(resultat, nbrligne);
+                return true;
+            }
+            catch (erreur) {
+                console.log(erreur);
+                return null;
+            }
     }
     
-        async function Recevoirmotsecret(){
-            let options={
-                method:"GET",
+        async function Recevoirmotsecret() {
+        let options = {
+                method: "GET",
                 headers: {
-                    "Content-type":"application/json"
-                },
+                "Content-type": "application/json"
+                }
+        };
+
+        try {
+                let reponse = await fetch(
+                API_URL + "/api/motsecret?idpartie=" + idpartie,
+                options
+                );
+
+                if (!reponse.ok) {
+                throw new Error("Erreur HTTP : " + reponse.status);
+                }
+
+                let resultat = await reponse.text();
+
+                if (resultat.length === 0) {
+                return null;
+                }
+
+                return resultat;
+        }
+        catch (erreur) {
+                console.log(erreur);
+                return null;
+        }
+        }
+    
+        async function RecevoirScore() {
+            let options = {
+                method: "GET",
+                headers: {
+                    "Content-type": "application/json"
+                }
             };
 
-            let reponse= await fetch(
-                API_URL + "/api/motsecret?idpartie=" + idpartie, options);
+            try {
+                let reponse = await fetch(
+                    API_URL + "/api/score?idpartie=" + idpartie,
+                    options
+                );
 
-            return reponse.text();
+                if (!reponse.ok) {
+                    throw new Error("Erreur HTTP : " + reponse.status);
+                }
+
+                let resultat = await reponse.json();
+
+                if (typeof resultat !== "number") {
+                    return null;
+                }
+
+                return resultat;
+            }
+            catch (erreur) {
+                console.log(erreur);
+                return null;
+            }
         }
     async function Motexiste(mot) {
         let options = {
@@ -732,8 +878,24 @@ clavierMobile.addEventListener("input", () => {
                 idpartie: String(idpartie)
             })
         };
+        try {
+            let reponse = await fetch(API_URL + "/api/existe", options);
 
-        let reponse = await fetch(API_URL + "/api/existe", options);
-        return await reponse.json();
+            if (!reponse.ok) {
+                throw new Error(`Il y a une erreur HTTP : ${reponse.status}`);
+            }
+
+            return await reponse.json();
+            
+        if (typeof resultat !== "boolean") {
+            return null;
+        }
+
+        return resultat;
+        }
+        catch (erreur) {
+            console.log(erreur);
+            return null;
+        }
     }
 </script>

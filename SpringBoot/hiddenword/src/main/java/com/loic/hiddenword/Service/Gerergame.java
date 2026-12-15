@@ -3,7 +3,10 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
 import com.loic.hiddenword.Repo.WordRepository;
 
 @Service
@@ -49,6 +52,12 @@ public class Gerergame {
 
     public Game getPartie(int idpartie) {
 
-        return this.parties.get(idpartie);
+        if (this.parties.get(idpartie)!=null){
+            return this.parties.get(idpartie);
+        }
+        else{
+            throw new ResponseStatusException(
+            HttpStatus.NOT_FOUND, "partie introuvable" );
+        
     }
-}
+}}
